@@ -67,10 +67,30 @@ bool convertFromAidl(const CameraMetadata& src, const camera_metadata_t** dst) {
     return true;
 }
 
+#ifdef TARGET_CAMERA_OVERRIDE_FORMAT_FROM_RESERVED
+namespace {
+
+// Leading fields of the stream description that some HALs return through
+// camera3_stream::reserved. It follows the layout of the HIDL device@3.2 HalStream.
+struct ReservedHalStream {
+    int32_t id;
+    int32_t overrideFormat;
+};
+
+}  // namespace
+#endif
+
 void convertToAidl(const Camera3Stream* src, HalStream* dst) {
     dst->overrideDataSpace = (Dataspace)src->data_space;
     dst->id = src->mId;
     dst->overrideFormat = (PixelFormat)src->format;
+#ifdef TARGET_CAMERA_OVERRIDE_FORMAT_FROM_RESERVED
+    const void* reserved = src->reserved[0] != nullptr ? src->reserved[0] : src->reserved[1];
+    if (reserved != nullptr) {
+        dst->overrideFormat =
+                (PixelFormat)static_cast<const ReservedHalStream*>(reserved)->overrideFormat;
+    }
+#endif
     dst->maxBuffers = src->max_buffers;
     dst->physicalCameraId = src->physical_camera_id;
     if (src->stream_type == CAMERA3_STREAM_OUTPUT) {
@@ -102,6 +122,10 @@ void convertFromAidl(const Stream& src, Camera3Stream* dst) {
     dst->data_space = (android_dataspace_t)src.dataSpace;
     dst->rotation = (int)src.rotation;
     dst->usage = (uint32_t)src.usage;
+#ifdef TARGET_CAMERA_OVERRIDE_FORMAT_FROM_RESERVED
+    dst->reserved[0] = nullptr;
+    dst->reserved[1] = nullptr;
+#endif
     // Fields to be filled by HAL (max_buffers, priv) are initialized to 0
     dst->max_buffers = 0;
     dst->priv = 0;
